@@ -1,7 +1,8 @@
 "use client";
 
-import { use, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   Check,
   Copy,
@@ -36,13 +37,9 @@ function getOrCreateTabPlayerId(): string {
   return id;
 }
 
-export default function RoomPage({
-  params,
-}: {
-  params: Promise<{ code: string }>;
-}) {
-  const resolvedParams = use(params);
-  const roomCode = normalizeRoomCode(resolvedParams.code || "");
+function RoomPageContent() {
+  const searchParams = useSearchParams();
+  const roomCode = normalizeRoomCode(searchParams.get("code") ?? "");
 
   const [playerId, setPlayerId] = useState("");
   const [playerName, setPlayerName] = useState("");
@@ -113,7 +110,7 @@ export default function RoomPage({
     isPreviewingAudio: audioPreview.isPlaying,
   });
 
-  // Stop any lingering preview audio when leaving playing/final_review or returning to lobby
+  // Stop any lingering preview audio when returning to lobby
   useEffect(() => {
     if (session.roomState?.status === "lobby") {
       audioPreview.stop();
@@ -147,6 +144,9 @@ export default function RoomPage({
       <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center px-4 text-center">
         <div className="console-card rounded-2xl p-6">
           <p className="text-lg font-black text-[#221C17]">无效的房间号</p>
+          <p className="mt-1 text-xs text-[#685B4E]">
+            请从首页创建新房间或输入搭档分享的 6 位房间号进入。
+          </p>
           <Link
             href="/"
             className="console-btn mt-4 inline-flex items-center gap-2 rounded-xl bg-[#E85D2A] px-5 py-2.5 text-sm font-black text-white"
@@ -386,5 +386,22 @@ export default function RoomPage({
         )}
       </main>
     </div>
+  );
+}
+
+export default function RoomPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center px-4">
+          <div className="console-card flex flex-col items-center rounded-2xl px-8 py-7 text-center">
+            <Loader2 className="h-8 w-8 animate-spin text-[#E85D2A]" />
+            <p className="mt-3 text-sm font-black text-[#221C17]">正在打开录音室房间...</p>
+          </div>
+        </div>
+      }
+    >
+      <RoomPageContent />
+    </Suspense>
   );
 }

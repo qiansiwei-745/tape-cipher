@@ -92,7 +92,9 @@ export function LobbyView({
   };
 
   const inviteUrl =
-    typeof window !== "undefined" ? `${window.location.origin}/room/${roomState.code}` : "";
+    typeof window !== "undefined"
+      ? new URL(`?code=${roomState.code}`, window.location.href).toString()
+      : "";
 
   const roundPresets = [5, 8, 10, 12, 15].filter((n) => n <= maxRounds);
   if (!roundPresets.includes(maxRounds) && maxRounds >= 2) {

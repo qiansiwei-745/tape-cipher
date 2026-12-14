@@ -8,17 +8,22 @@
 ## 本地运行
 
 ```bash
-npm install --legacy-peer-deps
+npm install
 npm run dev
 ```
 
-打开 [http://localhost:3000](http://localhost:3000) 即可体验；复制邀请链接到第二个浏览器标签页即可本机双开模拟两位玩家。
+打开 http://localhost:3000 即可体验；复制邀请链接到第二个浏览器标签页即可本机双开模拟两位玩家。
 
-## 部署到 Vercel（0 元免费 + 自动 HTTPS）
+## 在线部署（0 元免费 + 自动 HTTPS）
 
-1. 将 `tape-cipher` 目录推送到 GitHub 仓库并在 Vercel 导入。
-2. 在 Vercel Project Settings -> Environment Variables 配置以下 2 个公开环境变量（无需暴露任何后端密钥，所有管理员写操作均通过 Supabase Edge Function 执行）：
-   - `NEXT_PUBLIC_SUPABASE_URL`
-   - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
-   - （可选）`NEXT_PUBLIC_ICE_SERVERS_JSON`：如需为严格校园网/企业内网补充免费 TURN 服务器（如 Cloudflare Realtime TURN / Metered），填入标准 JSON 数组即可。
-3. 在 Supabase Dashboard -> Edge Functions -> Secrets 中设置 `ADMIN_PASSCODE` 作为 `/admin` 曲库管理页的管理员口令。
+本项目采用 Next.js 静态导出（`output: "export"`）+ Supabase 后端，已内置 GitHub Actions 自动部署到 **GitHub Pages**（推送 `main` 分支自动更新），也支持直接导入 Cloudflare Pages / 腾讯云 EdgeOne Pages / Netlify。
+
+### 环境变量
+
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+- （可选）`NEXT_PUBLIC_ICE_SERVERS_JSON`：自定义 TURN 服务器 JSON 数组
+
+### 管理员曲库后台
+
+访问 `/admin` 页面上传新音频与管理曲包；管理员口令请在 Supabase Dashboard -> Edge Functions -> Secrets 中配置 `ADMIN_PASSCODE`。

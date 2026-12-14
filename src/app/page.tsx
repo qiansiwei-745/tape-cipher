@@ -71,18 +71,21 @@ export default function HomePage() {
     setError(null);
     persistNickname(nickname);
     const code = generateRoomCode(6);
-    router.push(`/room/${code}`);
+    router.push(`/room/?code=${code}`);
   };
 
   const handleJoinRoom = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
-    // Allow pasting full URL or plain code
+    // Allow pasting full URL (?code=... or /room/...) or plain room code
     let candidate = joinInput.trim();
-    const urlMatch = candidate.match(/\/room\/([A-Za-z0-9]+)/i);
-    if (urlMatch) {
-      candidate = urlMatch[1];
+    const queryMatch = candidate.match(/[?&]code=([A-Za-z0-9]+)/i);
+    const pathMatch = candidate.match(/\/room\/([A-Za-z0-9]+)/i);
+    if (queryMatch) {
+      candidate = queryMatch[1];
+    } else if (pathMatch) {
+      candidate = pathMatch[1];
     }
     const code = normalizeRoomCode(candidate);
     if (code.length < 4) {
@@ -91,7 +94,7 @@ export default function HomePage() {
     }
 
     persistNickname(nickname);
-    router.push(`/room/${code}`);
+    router.push(`/room/?code=${code}`);
   };
 
   return (
