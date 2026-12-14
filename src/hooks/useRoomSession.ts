@@ -7,6 +7,7 @@ import {
   advanceRevealStep,
   assignTapeToSlot,
   beginListeningPhase,
+  beginRecordingPhase,
   clearSlotPosition,
   confirmRoundAndAdvance,
   createInitialRoomState,
@@ -15,19 +16,13 @@ import {
   setPlayerReady,
   startGameMatch,
   submitFinalRanking,
+  submitVoiceClipAndAdvance,
   swapPlayerRoles,
   swapSlotPositions,
   updateRoomSettings,
   upsertPlayerInRoom,
 } from "@/lib/game-engine";
-import { VoicePeerManager, type VoiceConnectionStatus } from "@/lib/webrtc";
-import type {
-  GameSettings,
-  MicStatus,
-  RoomState,
-  TrackWithUrl,
-  WebRtcSignalPayload,
-} from "@/lib/types";
+import type { GameSettings, RoomState, TrackWithUrl, VoiceClipInfo } from "@/lib/types";
 
 interface UseRoomSessionParams {
   roomCode: string;
@@ -35,7 +30,6 @@ interface UseRoomSessionParams {
   playerName: string;
   defaultPackId: number | "all";
   allTracks: TrackWithUrl[];
-  isPreviewingAudio: boolean;
 }
 
 type IntentPayload =
@@ -43,7 +37,6 @@ type IntentPayload =
   | { kind: "toggle_ready"; id: string; ready: boolean }
   | { kind: "swap_roles" }
   | { kind: "update_settings"; partial: Partial<GameSettings> }
-  | { kind: "mic_status"; id: string; micStatus: MicStatus }
   | { kind: "request_sync"; id: string; name: string };
 
 export function useRoomSession({
@@ -52,28 +45,16 @@ export function useRoomSession({
   playerName,
   defaultPackId,
   allTracks,
-  isPreviewingAudio,
 }: UseRoomSessionParams) {
   const [roomState, setRoomState] = useState<RoomState | null>(null);
   const [roomFull, setRoomFull] = useState(false);
   const [channelReady, setChannelReady] = useState(false);
   const [onlineIds, setOnlineIds] = useState<Set<string>>(new Set());
-
-  // Tuner's private memos keyed by PoolTape.label (e.g. "A" -> "像口哨")
   const [privateMemos, setPrivateMemos] = useState<Record<string, string>>({});
-
-  // Voice states
-  const [manualMuted, setManualMuted] = useState(false);
-  const [voiceStatus, setVoiceStatus] = useState<VoiceConnectionStatus>("idle");
-  const [voiceDetail, setVoiceDetail] = useState<string>("");
-  const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
 
   const stateRef = useRef<RoomState | null>(null);
   stateRef.current = roomState;
-
   const channelRef = useRef<RealtimeChannel | null>(null);
-  const voiceRef = useRef<VoicePeerManager | null>(null);
-  const lastBroadcastMicRef = useRef<MicStatus>("off");
 
   // Restore saved private memos for this room on mount
   useEffect(() => {
@@ -131,7 +112,6 @@ export function useRoomSession({
     });
   }, []);
 
-  // Derived current player & peer
   const me = useMemo(
     () => roomState?.players.find((p) => p.id === playerId) ?? null,
     [roomState, playerId]
@@ -141,99 +121,7 @@ export function useRoomSession({
     [roomState, playerId]
   );
 
-  // Compute effective auto-mute state
-  const { effectiveMuted, myMicStatus, autoMuteReason } = useMemo(() => {
-    if (!roomState || roomState.settings.voiceMode === "external") {
-      return {
-        effectiveMuted: true,
-        myMicStatus: "external" as MicStatus,
-        autoMuteReason: null as string | null,
-      };
-    }
-
-    const isTransmitterListening =
-      me?.role === "transmitter" &&
-      roomState.status === "playing" &&
-      roomState.roundPhase === "listening";
-
-    if (isTransmitterListening) {
-      return {
-        effectiveMuted: true,
-        myMicStatus: "muted_listening" as MicStatus,
-        autoMuteReason: "听原声中·已自动闭麦防漏音",
-      };
-    }
-
-    const isTunerPreviewing =
-      me?.role === "tuner" &&
-      (roomState.status === "playing" || roomState.status === "final_review") &&
-      isPreviewingAudio;
-
-    if (isTunerPreviewing) {
-      return {
-        effectiveMuted: true,
-        myMicStatus: "muted_previewing" as MicStatus,
-        autoMuteReason: "试听磁带中·已自动静音防串音",
-      };
-    }
-
-    if (manualMuted) {
-      return {
-        effectiveMuted: true,
-        myMicStatus: "muted_manual" as MicStatus,
-        autoMuteReason: null,
-      };
-    }
-
-    if (voiceStatus === "connected") {
-      return {
-        effectiveMuted: false,
-        myMicStatus: "live" as MicStatus,
-        autoMuteReason: null,
-      };
-    }
-
-    if (voiceStatus === "connecting" || voiceStatus === "requesting_mic") {
-      return {
-        effectiveMuted: false,
-        myMicStatus: "connecting" as MicStatus,
-        autoMuteReason: null,
-      };
-    }
-
-    return {
-      effectiveMuted: false,
-      myMicStatus: "off" as MicStatus,
-      autoMuteReason: null,
-    };
-  }, [roomState, me?.role, isPreviewingAudio, manualMuted, voiceStatus]);
-
-  // Apply mute state to WebRTC immediately
-  useEffect(() => {
-    voiceRef.current?.setMuted(effectiveMuted);
-  }, [effectiveMuted]);
-
-  // Broadcast micStatus changes to peer so they see live LED status
-  useEffect(() => {
-    if (!roomState || !me || !channelReady) return;
-    if (lastBroadcastMicRef.current === myMicStatus) return;
-    lastBroadcastMicRef.current = myMicStatus;
-
-    if (me.isHost) {
-      const updated: RoomState = {
-        ...roomState,
-        version: roomState.version + 1,
-        players: roomState.players.map((p) =>
-          p.id === playerId ? { ...p, micStatus: myMicStatus } : p
-        ),
-      };
-      commitState(updated, true);
-    } else {
-      sendIntent({ kind: "mic_status", id: playerId, micStatus: myMicStatus });
-    }
-  }, [myMicStatus, roomState, me, channelReady, playerId, commitState, sendIntent]);
-
-  // Setup Supabase Realtime channel + WebRTC peer manager
+  // Setup Supabase Realtime channel (Presence + Broadcast)
   useEffect(() => {
     if (!roomCode || !playerId || !playerName) return;
 
@@ -247,32 +135,13 @@ export function useRoomSession({
     });
     channelRef.current = channel;
 
-    const voiceManager = new VoicePeerManager({
-      localId: playerId,
-      onSignal: (signal) => {
-        channel.send({
-          type: "broadcast",
-          event: "webrtc_signal",
-          payload: signal,
-        });
-      },
-      onStatus: (status, detail) => {
-        setVoiceStatus(status);
-        setVoiceDetail(detail ?? "");
-      },
-      onRemoteStream: (stream) => {
-        setRemoteStream(stream);
-      },
-    });
-    voiceRef.current = voiceManager;
-
     // Load any cached room state from this tab (F5 refresh recovery)
     let cachedState: RoomState | null = null;
     try {
       const raw = sessionStorage.getItem(`tc_room_${roomCode}`);
       if (raw) {
         const parsed = JSON.parse(raw) as RoomState;
-        if (parsed && parsed.code === roomCode) {
+        if (parsed && parsed.code === roomCode && parsed.settings?.recordMaxSeconds) {
           cachedState = parsed;
           stateRef.current = parsed;
           setRoomState(parsed);
@@ -306,7 +175,6 @@ export function useRoomSession({
         } else {
           setRoomFull(false);
         }
-        // Clear memos if a brand-new lobby match is starting
         if (current && current.status !== "lobby" && incoming.status === "lobby") {
           setPrivateMemos({});
           try {
@@ -327,7 +195,6 @@ export function useRoomSession({
       const iAmHost = current.players.some((p) => p.id === playerId && p.isHost);
 
       if (intent.kind === "request_sync") {
-        // Any member with state responds; host also adds newcomer to players
         if (iAmHost) {
           const { state: next, joined } = upsertPlayerInRoom(current, {
             id: intent.id,
@@ -354,24 +221,6 @@ export function useRoomSession({
         commitState(swapPlayerRoles(current), true);
       } else if (intent.kind === "update_settings") {
         commitState(updateRoomSettings(current, intent.partial), true);
-      } else if (intent.kind === "mic_status") {
-        const next: RoomState = {
-          ...current,
-          version: current.version + 1,
-          players: current.players.map((p) =>
-            p.id === intent.id ? { ...p, micStatus: intent.micStatus } : p
-          ),
-        };
-        commitState(next, true);
-      }
-    });
-
-    channel.on("broadcast", { event: "webrtc_signal" }, ({ payload }) => {
-      const sig = payload as WebRtcSignalPayload;
-      if (sig && sig.to === playerId) {
-        if (stateRef.current?.settings.voiceMode === "webrtc") {
-          void voiceManager.handleSignal(sig);
-        }
       }
     });
 
@@ -390,14 +239,16 @@ export function useRoomSession({
           joinedAt: Date.now(),
         });
 
-        // Ask anyone already in the room for authoritative state
         channel.send({
           type: "broadcast",
           event: "player_intent",
-          payload: { kind: "request_sync", id: playerId, name: playerName } satisfies IntentPayload,
+          payload: {
+            kind: "request_sync",
+            id: playerId,
+            name: playerName,
+          } satisfies IntentPayload,
         });
 
-        // If nobody responds within 850ms, initialize as Host (or restore cached host state)
         initTimer = setTimeout(() => {
           const cur = stateRef.current;
           if (!cur) {
@@ -408,7 +259,6 @@ export function useRoomSession({
             );
             commitState(initial, true);
           } else if (cachedState) {
-            // Re-broadcast cached state after reconnect so peer merges highest version
             const { state: merged } = upsertPlayerInRoom(cur, {
               id: playerId,
               name: playerName,
@@ -421,8 +271,6 @@ export function useRoomSession({
 
     return () => {
       if (initTimer) clearTimeout(initTimer);
-      voiceManager.destroy();
-      voiceRef.current = null;
       channel.unsubscribe();
       supabase.removeChannel(channel);
       channelRef.current = null;
@@ -430,24 +278,7 @@ export function useRoomSession({
     };
   }, [roomCode, playerId, playerName, defaultPackId, commitState]);
 
-  // Connect or disconnect WebRTC automatically when peer presence / voiceMode changes
-  const peerId = peer?.id ?? null;
-  const peerOnline = peerId ? onlineIds.has(peerId) : false;
-  const voiceMode = roomState?.settings.voiceMode ?? "webrtc";
-
-  useEffect(() => {
-    const vm = voiceRef.current;
-    if (!vm || !channelReady || !me) return;
-
-    if (voiceMode === "external") {
-      vm.disconnect();
-      return;
-    }
-
-    if (peerId && peerOnline) {
-      void vm.connectToPeer(peerId);
-    }
-  }, [voiceMode, peerId, peerOnline, channelReady, me]);
+  const peerOnline = peer ? onlineIds.has(peer.id) : false;
 
   // Room Actions
   const handleToggleReady = useCallback(() => {
@@ -512,6 +343,21 @@ export function useRoomSession({
     if (!cur) return;
     commitState(finishListeningPhase(cur), true);
   }, [commitState]);
+
+  const handleBeginRecording = useCallback(() => {
+    const cur = stateRef.current;
+    if (!cur) return;
+    commitState(beginRecordingPhase(cur), true);
+  }, [commitState]);
+
+  const handleSubmitVoiceClip = useCallback(
+    (clip: VoiceClipInfo) => {
+      const cur = stateRef.current;
+      if (!cur) return;
+      commitState(submitVoiceClipAndAdvance(cur, clip), true);
+    },
+    [commitState]
+  );
 
   const handleAssignSlot = useCallback(
     (label: string, targetIndex: number) => {
@@ -579,13 +425,6 @@ export function useRoomSession({
     [commitState, roomCode]
   );
 
-  const retryVoiceConnect = useCallback(() => {
-    if (peerId && voiceRef.current && voiceMode === "webrtc") {
-      voiceRef.current.disconnect();
-      void voiceRef.current.connectToPeer(peerId);
-    }
-  }, [peerId, voiceMode]);
-
   return {
     roomState,
     roomFull,
@@ -596,15 +435,6 @@ export function useRoomSession({
     peerOnline,
     privateMemos,
     setMemoForTape,
-    manualMuted,
-    setManualMuted,
-    effectiveMuted,
-    myMicStatus,
-    autoMuteReason,
-    voiceStatus,
-    voiceDetail,
-    remoteStream,
-    retryVoiceConnect,
     actions: {
       toggleReady: handleToggleReady,
       swapRoles: handleSwapRoles,
@@ -612,6 +442,8 @@ export function useRoomSession({
       startMatch: handleStartMatch,
       beginListening: handleBeginListening,
       finishListening: handleFinishListening,
+      beginRecording: handleBeginRecording,
+      submitVoiceClip: handleSubmitVoiceClip,
       assignSlot: handleAssignSlot,
       swapSlots: handleSwapSlots,
       clearSlot: handleClearSlot,

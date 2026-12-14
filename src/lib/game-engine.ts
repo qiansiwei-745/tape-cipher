@@ -6,6 +6,7 @@ import type {
   RoomState,
   RoundRevealItem,
   TrackWithUrl,
+  VoiceClipInfo,
 } from "./types";
 
 const ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -29,8 +30,9 @@ export const DEFAULT_SETTINGS: GameSettings = {
   packId: "all",
   roundCount: 10,
   listenSeconds: 15,
+  recordMaxSeconds: 15,
   describeLimitSeconds: 0,
-  voiceMode: "webrtc",
+  voiceMode: "recorded",
 };
 
 export function generateRoomCode(length = 6): string {
@@ -87,18 +89,19 @@ export function createInitialRoomState(
         ready: false,
         isHost: true,
         connected: true,
-        micStatus: "off",
       },
     ],
     currentRound: 1,
     roundPhase: "ready_to_listen",
     listenStartedAt: null,
+    recordStartedAt: null,
     describeStartedAt: null,
     matchStartedAt: null,
     matchEndedAt: null,
     roundTrackIds: [],
     poolTapes: [],
     slots: [],
+    voiceClips: {},
     revealIndex: 0,
     submittedMemos: {},
   };
@@ -139,7 +142,6 @@ export function upsertPlayerInRoom(
     ready: false,
     isHost: state.players.length === 0,
     connected: true,
-    micStatus: "off",
   };
 
   return {
@@ -164,8 +166,24 @@ export function updateRoomSettings(
 ): RoomState {
   const keys = Object.keys(partial) as (keyof GameSettings)[];
   const onlyVoiceModeChanged = keys.length === 1 && keys[0] === "voiceMode";
+  const nextSettings = { ...state.settings, ...partial };
+
+  // If switching voice mode mid-round while waiting to record, advance smoothly to guessing
+  let nextPhase = state.roundPhase;
+  let nextDescribeStartedAt = state.describeStartedAt;
+  if (
+    state.status === "playing" &&
+    partial.voiceMode === "external" &&
+    (state.roundPhase === "ready_to_record" || state.roundPhase === "recording_voice")
+  ) {
+    nextPhase = "guessing";
+    nextDescribeStartedAt = Date.now();
+  }
+
   return bumpVersion(state, {
-    settings: { ...state.settings, ...partial },
+    settings: nextSettings,
+    roundPhase: nextPhase,
+    describeStartedAt: nextDescribeStartedAt,
     players: onlyVoiceModeChanged
       ? state.players
       : state.players.map((p) => ({ ...p, ready: false })),
@@ -212,12 +230,14 @@ export function startGameMatch(
     currentRound: 1,
     roundPhase: "ready_to_listen",
     listenStartedAt: null,
+    recordStartedAt: null,
     describeStartedAt: null,
     matchStartedAt: Date.now(),
     matchEndedAt: null,
     roundTrackIds,
     poolTapes,
     slots: Array<string | null>(actualRounds).fill(null),
+    voiceClips: {},
     revealIndex: 0,
     submittedMemos: {},
   });
@@ -230,6 +250,7 @@ export function beginListeningPhase(state: RoomState): RoomState {
   return bumpVersion(state, {
     roundPhase: "listening",
     listenStartedAt: Date.now(),
+    recordStartedAt: null,
     describeStartedAt: null,
   });
 }
@@ -238,8 +259,49 @@ export function finishListeningPhase(state: RoomState): RoomState {
   if (state.status !== "playing" || state.roundPhase !== "listening") {
     return state;
   }
+
+  if (state.settings.voiceMode === "recorded") {
+    return bumpVersion(state, {
+      roundPhase: "ready_to_record",
+      recordStartedAt: null,
+      describeStartedAt: null,
+    });
+  }
+
+  // External voice mode skips recording directly into guessing
   return bumpVersion(state, {
-    roundPhase: "describing",
+    roundPhase: "guessing",
+    describeStartedAt: Date.now(),
+  });
+}
+
+export function beginRecordingPhase(state: RoomState): RoomState {
+  if (state.status !== "playing" || state.roundPhase !== "ready_to_record") {
+    return state;
+  }
+  return bumpVersion(state, {
+    roundPhase: "recording_voice",
+    recordStartedAt: Date.now(),
+  });
+}
+
+export function submitVoiceClipAndAdvance(
+  state: RoomState,
+  clip: VoiceClipInfo
+): RoomState {
+  if (
+    state.status !== "playing" ||
+    (state.roundPhase !== "ready_to_record" && state.roundPhase !== "recording_voice")
+  ) {
+    return state;
+  }
+  return bumpVersion(state, {
+    voiceClips: {
+      ...state.voiceClips,
+      [clip.roundNumber]: clip,
+    },
+    roundPhase: "guessing",
+    recordStartedAt: null,
     describeStartedAt: Date.now(),
   });
 }
@@ -269,11 +331,9 @@ export function assignTapeToSlot(
   if (existingIndex === targetIndex) return state;
 
   if (existingIndex >= 0) {
-    // Move or swap between two slots
     nextSlots[existingIndex] = displacedLabel;
     nextSlots[targetIndex] = label;
   } else {
-    // Place from rack (if slot was occupied, displacedLabel returns to rack automatically)
     nextSlots[targetIndex] = label;
   }
 
@@ -308,7 +368,7 @@ export function confirmRoundAndAdvance(
   state: RoomState,
   allowAutoFillOnTimeout = false
 ): RoomState {
-  if (state.status !== "playing" || state.roundPhase !== "describing") {
+  if (state.status !== "playing" || state.roundPhase !== "guessing") {
     return state;
   }
 
@@ -337,6 +397,7 @@ export function confirmRoundAndAdvance(
     currentRound: state.currentRound + 1,
     roundPhase: "ready_to_listen",
     listenStartedAt: null,
+    recordStartedAt: null,
     describeStartedAt: null,
   });
 }
@@ -379,12 +440,14 @@ export function returnToLobby(state: RoomState, shouldSwapRoles: boolean): RoomS
     currentRound: 1,
     roundPhase: "ready_to_listen",
     listenStartedAt: null,
+    recordStartedAt: null,
     describeStartedAt: null,
     matchStartedAt: null,
     matchEndedAt: null,
     roundTrackIds: [],
     poolTapes: [],
     slots: [],
+    voiceClips: {},
     revealIndex: 0,
     submittedMemos: {},
   });
@@ -407,6 +470,7 @@ export function buildRevealSummary(
   }
 
   const items: RoundRevealItem[] = state.roundTrackIds.map((expectedId, idx) => {
+    const roundNumber = idx + 1;
     const chosenLabel = state.slots[idx] ?? null;
     const chosenTape = chosenLabel ? tapeByLabel.get(chosenLabel) : undefined;
     const expectedTrack = tracksById.get(expectedId);
@@ -414,8 +478,9 @@ export function buildRevealSummary(
     const isCorrect = Boolean(chosenTape && chosenTape.trackId === expectedId);
 
     return {
-      roundNumber: idx + 1,
+      roundNumber,
       expectedTrack,
+      voiceClip: state.voiceClips?.[roundNumber],
       chosenLabel,
       chosenTrack,
       chosenColor: chosenTape?.color ?? "#8C8275",
@@ -438,10 +503,10 @@ export function buildRevealSummary(
     rankSubtitle = "核心旋律都接住了，再换边练一局稳冲高分！";
   } else if (ratio >= 0.35) {
     rankTitle = "抽象拟声艺术家";
-    rankSubtitle = "听的时候很清楚，一复述怎么就变味了呢？";
+    rankSubtitle = "听的时候很清楚，一录传音怎么就跑偏了呢？";
   } else {
     rankTitle = "平行宇宙电台";
-    rankSubtitle = "一个在发摩斯电码，一个在收外星信号，节目效果满分！";
+    rankSubtitle = "一个在发摩斯电码，一个在收外星信号，赶紧回听传音笑一会儿！";
   }
 
   const elapsedSeconds =

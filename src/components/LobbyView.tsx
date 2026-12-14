@@ -19,6 +19,7 @@ import type {
   ListenDurationOption,
   Pack,
   PlayerInfo,
+  RecordDurationOption,
   RoomState,
   RoundTimeLimitOption,
   TrackWithUrl,
@@ -42,6 +43,13 @@ const LISTEN_OPTIONS: { value: ListenDurationOption; label: string }[] = [
   { value: 15, label: "15 秒（推荐）" },
   { value: 30, label: "30 秒" },
   { value: 0, label: "播完一遍" },
+];
+
+const RECORD_OPTIONS: { value: RecordDurationOption; label: string }[] = [
+  { value: 5, label: "5 秒（极速）" },
+  { value: 10, label: "10 秒" },
+  { value: 15, label: "15 秒（推荐）" },
+  { value: 30, label: "30 秒" },
 ];
 
 const DESCRIBE_LIMIT_OPTIONS: { value: RoundTimeLimitOption; label: string }[] = [
@@ -120,7 +128,7 @@ export function LobbyView({
               </span>
             </div>
             <p className="mt-1.5 text-xs text-[#685B4E]">
-              把房间号或邀请链接发给搭档，建议双方都戴上耳机防止串音。
+              把房间号或邀请链接发给搭档；开奖时可以一键对比每轮“传声员录音 vs 真实原声”！
             </p>
           </div>
 
@@ -191,7 +199,7 @@ export function LobbyView({
               )}
             </div>
             <p className="mt-2.5 text-xs text-[#685B4E]">
-              负责限时闭麦盲听原声，记下节奏与音色后开麦用人声复述给搭档。
+              每轮先限时盲听原声，封存后限时录制 1 条传音发给搭档（可腾出双手拍手打节拍），结尾自动对比原声！
             </p>
             <div className="mt-3 flex items-center justify-between rounded-lg border border-[#2A221B]/20 bg-[#FAF5EB] px-3 py-2">
               {transmitter ? (
@@ -234,7 +242,7 @@ export function LobbyView({
               )}
             </div>
             <p className="mt-2.5 text-xs text-[#685B4E]">
-              手握全部匿名磁带池（A–J），随时试听、写私人便签并按轮次排号与换位。
+              本轮内可反复重听传声员传音（进下一轮即封存），自由试听匿名磁带池并记便签，排号与随时换位！
             </p>
             <div className="mt-3 flex items-center justify-between rounded-lg border border-[#2A221B]/20 bg-[#FAF5EB] px-3 py-2">
               {tuner ? (
@@ -352,8 +360,8 @@ export function LobbyView({
           </div>
         </div>
 
-        {/* Rounds + Listen Duration + Describe Limit */}
-        <div className="grid grid-cols-1 gap-4 pt-1 md:grid-cols-3">
+        {/* Rounds + Listen Duration + Record Duration + Guessing Limit */}
+        <div className="grid grid-cols-1 gap-4 pt-1 sm:grid-cols-2 lg:grid-cols-4">
           {/* Rounds */}
           <div>
             <label className="mb-1.5 flex items-center justify-between text-xs font-bold text-[#685B4E]">
@@ -394,7 +402,7 @@ export function LobbyView({
           <div>
             <label className="mb-1.5 flex items-center gap-1 text-xs font-bold text-[#685B4E]">
               <Clock className="h-3.5 w-3.5" />
-              传声员听原声时长
+              听原声时长
             </label>
             <div className="grid grid-cols-2 gap-1.5">
               {LISTEN_OPTIONS.map((opt) => (
@@ -414,11 +422,36 @@ export function LobbyView({
             </div>
           </div>
 
-          {/* Describe Limit */}
+          {/* Record Max Duration */}
+          <div>
+            <label className="mb-1.5 flex items-center gap-1 text-xs font-bold text-[#685B4E]">
+              <Mic className="h-3.5 w-3.5" />
+              传音录制上限
+            </label>
+            <div className="grid grid-cols-2 gap-1.5">
+              {RECORD_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  disabled={roomState.settings.voiceMode !== "recorded"}
+                  onClick={() => onUpdateSettings({ recordMaxSeconds: opt.value })}
+                  className={`rounded-lg border-2 border-[#2A221B] px-2 py-1.5 text-xs font-bold transition disabled:opacity-40 ${
+                    roomState.settings.recordMaxSeconds === opt.value
+                      ? "bg-[#E85D2A] text-white"
+                      : "bg-[#FAF5EB] text-[#221C17] hover:bg-[#EFE6D5]"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Guessing Limit */}
           <div>
             <label className="mb-1.5 flex items-center gap-1 text-xs font-bold text-[#685B4E]">
               <Clock className="h-3.5 w-3.5" />
-              复述与排号限时（可选）
+              调音师排号限时
             </label>
             <div className="flex flex-wrap gap-1.5">
               {DESCRIBE_LIMIT_OPTIONS.map((opt) => (

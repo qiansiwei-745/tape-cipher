@@ -132,7 +132,7 @@ export default function HomePage() {
               <div className="inline-flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#2A221B] bg-[#D99B26] px-3 py-0.5 text-xs font-black text-[#221C17]">
                   <Radio className="h-3.5 w-3.5" />
-                  双人实时语音合作
+                  限时录制传音 · 苹果安卓互通
                 </span>
                 {stats && (
                   <span className="inline-flex items-center gap-1 rounded-full border-2 border-[#2A221B] bg-[#FFFDF8] px-3 py-0.5 font-mono text-xs font-bold text-[#221C17]">
@@ -142,13 +142,13 @@ export default function HomePage() {
               </div>
 
               <h1 className="mt-4 text-3xl font-black leading-tight text-[#221C17] sm:text-5xl">
-                听完闭麦，靠嘴传声
+                盲听封存，限时传音
                 <span className="mt-1 block text-[#E85D2A]">把十盘磁带排回原位</span>
               </h1>
 
               <p className="mt-3.5 text-sm leading-relaxed font-medium text-[#5C5045] sm:text-base">
-                <strong>传声员</strong>限时盲听原声、用哼唱或脑洞描述复述给搭档；
-                <strong>调音师</strong>在打乱的匿名磁带池里边试听边记便签、按顺序排号与换位。十轮结束一起翻牌开奖，看看你们是灵魂共振还是平行宇宙电台！
+                <strong>传声员</strong>限时盲听原声、录下唯一一条限时传音发给搭档；
+                <strong>调音师</strong>当轮反复重听传音、在匿名磁带池里边试听边记便签排号。十轮结束全部解封，一键连播对比“传声员录音 vs 真实原声”！
               </p>
             </div>
 
@@ -273,9 +273,9 @@ export default function HomePage() {
             <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border-2 border-[#2A221B] bg-[#E85D2A] text-white">
               <Mic className="h-4 w-4" />
             </span>
-            <h3 className="mt-3 text-sm font-black text-[#221C17]">1. 闭麦盲听 · 严格记忆</h3>
+            <h3 className="mt-3 text-sm font-black text-[#221C17]">1. 盲听原声 · 限时一录定音</h3>
             <p className="mt-1 text-xs leading-relaxed text-[#685B4E]">
-              传声员先限时闭麦听原声（不显示文件名），倒计时结束自动停播锁定、开麦复述，靠记忆与脑洞表达。
+              传声员先限时盲听原声并封存，再点击开始录制最长 15 秒传音（解放双手拍手打节拍），每轮仅 1 次机会直发对方。
             </p>
           </div>
 
@@ -283,9 +283,9 @@ export default function HomePage() {
             <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border-2 border-[#2A221B] bg-[#2A8C82] text-white">
               <Headphones className="h-4 w-4" />
             </span>
-            <h3 className="mt-3 text-sm font-black text-[#221C17]">2. 匿名试听 · 排号换位</h3>
+            <h3 className="mt-3 text-sm font-black text-[#221C17]">2. 当轮重听 · 便签换位</h3>
             <p className="mt-1 text-xs leading-relaxed text-[#685B4E]">
-              调音师全程可自由试听匿名磁带（A–J）并记私人便签，试听时自动静音防串音，中途发现排岔还能随时互换！
+              调音师本轮内可反复听传音并试听匿名磁带（A–J）排号，进下轮前传音即封存，后续换位全靠你的私人便签！
             </p>
           </div>
 
@@ -293,9 +293,9 @@ export default function HomePage() {
             <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border-2 border-[#2A221B] bg-[#D99B26] text-[#221C17]">
               <Sparkles className="h-4 w-4" />
             </span>
-            <h3 className="mt-3 text-sm font-black text-[#221C17]">3. 翻牌开奖 · 爆笑复盘</h3>
+            <h3 className="mt-3 text-sm font-black text-[#221C17]">3. 原声传音 · 爆笑连播对比</h3>
             <p className="mt-1 text-xs leading-relaxed text-[#685B4E]">
-              全部轮次排满后统一逐轮翻牌揭晓真名、回听对比与调音师便签，一键互换角色立刻再来一局！
+              全部轮次排满后解封所有传音，支持一键连播“传音 → 原声”三方对比，名场面还能直接下载 MP3 留念！
             </p>
           </div>
         </section>

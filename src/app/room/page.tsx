@@ -54,7 +54,6 @@ function RoomPageContent() {
 
   const audioPreview = useAudioPreview();
 
-  // Initialize tab player identity & nickname
   useEffect(() => {
     const id = getOrCreateTabPlayerId();
     setPlayerId(id);
@@ -73,7 +72,6 @@ function RoomPageContent() {
     }
   }, []);
 
-  // Load packs & tracks from Supabase
   useEffect(() => {
     setLibraryLoading(true);
     fetchLibrary()
@@ -107,10 +105,8 @@ function RoomPageContent() {
     playerName,
     defaultPackId,
     allTracks: tracks,
-    isPreviewingAudio: audioPreview.isPlaying,
   });
 
-  // Stop any lingering preview audio when returning to lobby
   useEffect(() => {
     if (session.roomState?.status === "lobby") {
       audioPreview.stop();
@@ -314,22 +310,14 @@ function RoomPageContent() {
         </div>
       </header>
 
-      {/* Persistent Voice Bar */}
+      {/* Persistent Voice Mode & Status Bar */}
       {roomState && me && (
         <div className="mb-4">
           <VoiceConsole
-            voiceMode={roomState.settings.voiceMode}
-            voiceStatus={session.voiceStatus}
-            voiceDetail={session.voiceDetail}
-            remoteStream={session.remoteStream}
-            manualMuted={session.manualMuted}
-            onToggleManualMute={() => session.setManualMuted((v) => !v)}
-            myMicStatus={session.myMicStatus}
-            autoMuteReason={session.autoMuteReason}
+            roomState={roomState}
             peer={peer}
             peerOnline={session.peerOnline}
             onSwitchVoiceMode={(mode) => session.actions.updateSettings({ voiceMode: mode })}
-            onRetryVoice={session.retryVoiceConnect}
           />
         </div>
       )}
@@ -369,6 +357,11 @@ function RoomPageContent() {
             currentTrack={currentTrack}
             onBeginListening={session.actions.beginListening}
             onFinishListening={session.actions.finishListening}
+            onBeginRecording={session.actions.beginRecording}
+            onSubmitVoiceClip={session.actions.submitVoiceClip}
+            onSwitchToExternalVoice={() =>
+              session.actions.updateSettings({ voiceMode: "external" })
+            }
           />
         ) : (
           <TunerView

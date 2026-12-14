@@ -22,11 +22,13 @@ import {
   GripVertical,
   Headphones,
   Lock,
-  MicOff,
+  Mic,
   Pause,
   Play,
+  Radio,
   Sparkles,
   StickyNote,
+  Volume2,
   X,
 } from "lucide-react";
 import { CassetteCard } from "./CassetteCard";
@@ -42,6 +44,9 @@ interface TunerViewProps {
     activeKey: string | null;
     isPlaying: boolean;
     progress: number;
+    currentTime: number;
+    duration: number;
+    error: string | null;
     togglePlay: (key: string, url: string) => void;
     stop: () => void;
   };
@@ -293,9 +298,17 @@ export function TunerView({
     useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } })
   );
 
-  // Optional describe countdown (Tuner automatically advances on timeout if enabled)
+  // Stop voice clip automatically if round changes
   useEffect(() => {
-    if (status !== "playing" || roundPhase !== "describing" || settings.describeLimitSeconds <= 0) {
+    if (audioPreview.activeKey?.startsWith("tuner-voice-")) {
+      audioPreview.stop();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentRound, status]);
+
+  // Optional guessing countdown
+  useEffect(() => {
+    if (status !== "playing" || roundPhase !== "guessing" || settings.describeLimitSeconds <= 0) {
       autoAdvancedRef.current = false;
       setDescribeRemaining(settings.describeLimitSeconds);
       return;
@@ -329,6 +342,15 @@ export function TunerView({
   const currentSlotFilled = Boolean(slots[currentRound - 1]);
   const allSlotsFilled = slots.length > 0 && slots.every(Boolean);
 
+  // Strictly only expose the CURRENT round's voice clip during `guessing`!
+  // Earlier rounds are sealed until the Reveal screen (reliance on memos).
+  const currentVoiceClip =
+    status === "playing" && roundPhase === "guessing"
+      ? roomState.voiceClips?.[currentRound]
+      : undefined;
+  const voicePreviewKey = `tuner-voice-${currentRound}`;
+  const isVoicePlaying = audioPreview.activeKey === voicePreviewKey && audioPreview.isPlaying;
+
   const clearSelection = () => {
     setSelectedTapeLabel(null);
     setSelectedSlotIndex(null);
@@ -339,7 +361,6 @@ export function TunerView({
       clearSelection();
       return;
     }
-    // If user already picked a slot first, place directly into that slot
     if (selectedSlotIndex !== null) {
       onAssignSlot(label, selectedSlotIndex);
       clearSelection();
@@ -352,14 +373,12 @@ export function TunerView({
   const handleSlotClick = (slotIndex: number) => {
     const existingLabel = slots[slotIndex];
 
-    // Case 1: User selected a tape from rack -> assign it to this slot
     if (selectedTapeLabel !== null) {
       onAssignSlot(selectedTapeLabel, slotIndex);
       clearSelection();
       return;
     }
 
-    // Case 2: User selected another slot -> swap them
     if (selectedSlotIndex !== null) {
       if (selectedSlotIndex === slotIndex) {
         clearSelection();
@@ -370,11 +389,9 @@ export function TunerView({
       return;
     }
 
-    // Case 3: Nothing selected yet -> select this slot (if occupied or empty)
     if (existingLabel) {
       setSelectedSlotIndex(slotIndex);
     } else if (unassignedTapes.length === 1 && slotIndex <= maxEditable) {
-      // Convenience: if only 1 tape remains in the rack and user clicks the empty slot, snap it in!
       onAssignSlot(unassignedTapes[0].label, slotIndex);
     } else {
       setSelectedSlotIndex(slotIndex);
@@ -411,8 +428,8 @@ export function TunerView({
   return (
     <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
       <div className="space-y-4 pb-24 sm:pb-6">
-        {/* Status Banner for Tuner */}
-        <div className="console-card rounded-2xl p-4">
+        {/* Status Banner + Current Round Voice Clip Player */}
+        <div className="console-card rounded-2xl p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="flex flex-wrap items-center gap-2">
@@ -425,26 +442,26 @@ export function TunerView({
                     ? `终审微调 (${slots.filter(Boolean).length}/${totalRounds})`
                     : `第 ${currentRound} / ${totalRounds} 轮`}
                 </span>
-                {audioPreview.isPlaying && settings.voiceMode === "webrtc" && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-[#2A221B] bg-[#F3E2BA] px-2.5 py-0.5 text-[11px] font-bold text-[#221C17]">
-                    <MicOff className="h-3 w-3 text-[#E85D2A]" />
-                    试听中·麦克风已自动静音
-                  </span>
-                )}
               </div>
 
               <p className="mt-2 text-sm font-bold text-[#221C17]">
                 {status === "final_review"
-                  ? "全部轮次已排满！趁现在还能最后互换任意卡槽，确认无误后点击开奖。"
+                  ? "全部轮次已排满！前几轮传音均已封存，请靠你的便签做最后互换微调，确认后点击开奖。"
                   : roundPhase === "ready_to_listen"
-                    ? `等待传声员开始听第 ${currentRound} 段原声——你可以先自由试听下面的磁带并记便签！`
+                    ? `等待传声员开始听第 ${currentRound} 段原声——你可以先自由试听磁带池、写好便签！`
                     : roundPhase === "listening"
-                      ? `传声员正在闭麦盲听第 ${currentRound} 段原声……你可以继续试听池子或整理便签！`
-                      : `传声员正在复述第 ${currentRound} 段！试听匹配后，把磁带放入 #${String(currentRound).padStart(2, "0")} 槽位（可随时与前面槽位换位）。`}
+                      ? `传声员正在盲听第 ${currentRound} 段原声……你可以趁机试听池子里的匿名磁带！`
+                      : roundPhase === "ready_to_record"
+                        ? `传声员已听完第 ${currentRound} 段原声，准备录制传音……`
+                        : roundPhase === "recording_voice"
+                          ? `🎙 传声员正在录制第 ${currentRound} 轮传音磁带，马上发过来！`
+                          : currentVoiceClip
+                            ? `第 ${currentRound} 轮传音已送达！点下方按钮收听（本轮内可反复重听，进入下一轮即封存）。`
+                            : `传声员正在通过外部语音复述第 ${currentRound} 段，请匹配后放入 #${String(currentRound).padStart(2, "0")} 槽位！`}
               </p>
             </div>
 
-            {status === "playing" && roundPhase === "describing" && settings.describeLimitSeconds > 0 && (
+            {status === "playing" && roundPhase === "guessing" && settings.describeLimitSeconds > 0 && (
               <div
                 className={`inline-flex items-center gap-1.5 rounded-xl border-2 border-[#2A221B] px-3 py-1.5 font-mono text-lg font-black ${
                   describeRemaining <= 10
@@ -458,9 +475,74 @@ export function TunerView({
             )}
           </div>
 
+          {/* Live Recording Pulse Indicator when Transmitter is recording */}
+          {status === "playing" && roundPhase === "recording_voice" && (
+            <div className="flex items-center gap-2.5 rounded-xl border-2 border-[#E85D2A] bg-[#FDF0EA] px-3.5 py-2.5 text-xs font-black text-[#9E3512]">
+              <Mic className="h-4 w-4 animate-pulse text-[#E85D2A]" />
+              <span>传声员正在深情模仿中……录完后传音磁带将立刻弹出在这里！</span>
+            </div>
+          )}
+
+          {/* Current Round Incoming Voice Clip Player (playable infinitely during THIS round only) */}
+          {currentVoiceClip && (
+            <div className="rounded-xl border-2 border-[#2A221B] bg-[#221C17] p-3.5 text-[#FFFDF8] shadow-[3px_3px_0px_#E85D2A]">
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => audioPreview.togglePlay(voicePreviewKey, currentVoiceClip.url)}
+                  className="console-btn flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#E85D2A] text-white"
+                  aria-label={isVoicePlaying ? "暂停传音" : "播放传声员传音"}
+                >
+                  {isVoicePlaying ? (
+                    <Pause className="h-5 w-5" />
+                  ) : (
+                    <Play className="h-5 w-5 translate-x-0.5" />
+                  )}
+                </button>
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-sm font-black text-[#F6C85F]">
+                      <Volume2 className="h-4 w-4" />
+                      第 {currentRound} 轮 · 传声员传音磁带（{currentVoiceClip.durationSeconds.toFixed(1)}s）
+                    </span>
+                    <span className="rounded bg-white/15 px-2 py-0.5 text-[10px] font-bold text-[#EFE6D5]">
+                      本轮可无限重听 · 下轮封存
+                    </span>
+                  </div>
+
+                  {/* Animated playback bar */}
+                  <div className="mt-2 flex items-center gap-2">
+                    <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/15">
+                      <div
+                        className="h-full bg-[#E85D2A] transition-all duration-100"
+                        style={{
+                          width: `${
+                            audioPreview.activeKey === voicePreviewKey
+                              ? Math.max(isVoicePlaying ? 4 : 0, Math.round(audioPreview.progress * 100))
+                              : 0
+                          }%`,
+                        }}
+                      />
+                    </div>
+                    {isVoicePlaying && (
+                      <Radio className="h-4 w-4 animate-pulse text-[#2A8C82]" />
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {audioPreview.error && (
+            <p className="rounded-lg border border-[#E85D2A]/40 bg-[#FDF0EA] px-3 py-1.5 text-xs font-bold text-[#9E3512]">
+              {audioPreview.error}
+            </p>
+          )}
+
           {/* Selection guidance pill */}
           {(selectedTapeLabel || selectedSlotIndex !== null) && (
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-[#E85D2A] bg-[#FDF0EA] px-3 py-2 text-xs font-bold text-[#9E3512]">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-[#E85D2A] bg-[#FDF0EA] px-3 py-2 text-xs font-bold text-[#9E3512]">
               <span>
                 {selectedTapeLabel
                   ? `已选中 TAPE ${selectedTapeLabel} — 点击任意已解锁卡槽放入（若该槽已有磁带则替换）`
@@ -594,12 +676,12 @@ export function TunerView({
             <div className="text-xs font-bold text-[#685B4E]">
               {status === "final_review"
                 ? allSlotsFilled
-                  ? "所有卡槽均已填满，随时可以提交揭晓答案！"
+                  ? "所有卡槽均已填满，随时可以提交揭晓答案并解封全部传音！"
                   : "还有空卡槽未放入磁带，请补齐后再提交开奖。"
-                : roundPhase !== "describing"
-                  ? `等待传声员听完第 ${currentRound} 段原声并开麦复述...`
+                : roundPhase !== "guessing"
+                  ? `等待传声员完成第 ${currentRound} 轮听原声与传音...`
                   : currentSlotFilled
-                    ? `已为 #${String(currentRound).padStart(2, "0")} 放入 TAPE ${slots[currentRound - 1]}，确认后进入下一步`
+                    ? `已为 #${String(currentRound).padStart(2, "0")} 放入 TAPE ${slots[currentRound - 1]}（确认后本轮传音将封存）`
                     : `请先为 #${String(currentRound).padStart(2, "0")} 槽位放入一盘磁带`}
             </div>
 
@@ -619,7 +701,7 @@ export function TunerView({
             ) : (
               <button
                 type="button"
-                disabled={roundPhase !== "describing" || !currentSlotFilled}
+                disabled={roundPhase !== "guessing" || !currentSlotFilled}
                 onClick={() => {
                   audioPreview.stop();
                   onConfirmRound(false);
